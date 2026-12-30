@@ -1,0 +1,78 @@
+name: EMS 能源看板（自動更新並發布）
+
+on:
+  schedule:
+    # GitHub 內建排程常延遲，作為備援（每 6 小時）；要穩定每 30 分鐘可搭配 gas/Code.gs
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "執行模式（auto=有 EMS_TOKEN 就抓實機；mock=強制示範資料；live=強制實機）"
+        type: choice
+        options: [auto, mock, live]
+        default: auto
+  push:
+    branches: [main]
+    paths: ["frontend/**", "backend/**", "scripts/**", ".github/workflows/ems-monitor.yml"]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安裝 Python 套件
+        run: pip install --no-cache-dir -r backend/requirements.txt
+
+      - name: 複製前端靜態檔至 site/
+        run: |
+          rm -rf site
+          mkdir -p site
+          cp frontend/index.html frontend/styles.css frontend/app.js site/
+
+      - name: 抓取 EMS 資料（有設 VIEW_PASSWORD 會自動 AES-256-GCM 加密）
+        env:
+          EMS_BASE_URL: ${{ secrets.EMS_BASE_URL }}
+          EMS_TOKEN: ${{ secrets.EMS_TOKEN }}
+          EMS_SESSION_COOKIE: ${{ secrets.EMS_SESSION_COOKIE }}
+          VIEW_PASSWORD: ${{ secrets.VIEW_PASSWORD }}
+          EMS_PV_DEVICE_ID: ${{ secrets.EMS_PV_DEVICE_ID }}
+          EMS_TOTAL_DEVICE_ID: ${{ secrets.EMS_TOTAL_DEVICE_ID }}
+          EMS_AC_DEVICE_ID: ${{ secrets.EMS_AC_DEVICE_ID }}
+          SCHOOL_AREA: ${{ vars.SCHOOL_AREA }}
+          SCHOOL_NAME: ${{ vars.SCHOOL_NAME }}
+          DASHBOARD_TITLE: ${{ vars.DASHBOARD_TITLE }}
+          DASHBOARD_SUBTITLE: ${{ vars.DASHBOARD_SUBTITLE }}
+          NOTICE_TEXT: ${{ vars.NOTICE_TEXT }}
+          EMS_DEVICE_COUNT_PATH: ${{ vars.EMS_DEVICE_COUNT_PATH }}
+          EMS_DEMAN_CFG_PATH: ${{ vars.EMS_DEMAN_CFG_PATH }}
+          EMS_ADR_CFG_PATH: ${{ vars.EMS_ADR_CFG_PATH }}
+          CO2_FACTOR_KG_PER_KWH: ${{ vars.CO2_FACTOR_KG_PER_KWH }}
+          TREE_ABSORB_KG_PER_YEAR: ${{ vars.TREE_ABSORB_KG_PER_YEAR }}
+        run: |
+          mode="${{ inputs.mode || 'auto' }}"
+          python scripts/fetch_ems.py --out-dir site --mode "$mode"
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
