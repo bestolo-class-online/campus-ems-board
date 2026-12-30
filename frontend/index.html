@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>校園能源資訊看板｜EMS Dashboard</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- 加密模式密碼解鎖畫面（僅於偵測到 data.enc.json 時顯示） -->
+  <div id="lockOverlay" class="lock-overlay" hidden>
+    <form id="unlockForm" class="lock-card" autocomplete="off">
+      <div class="lock-icon" aria-hidden="true">🔒</div>
+      <h2>校園能源資訊看板</h2>
+      <p class="lock-desc">此看板已使用 AES-256-GCM 加密保護，請輸入檢視密碼以解鎖資料。</p>
+      <label class="sr-only" for="passwordInput">檢視密碼</label>
+      <input
+        id="passwordInput"
+        class="lock-input"
+        type="password"
+        placeholder="請輸入檢視密碼"
+        required
+      />
+      <p id="lockError" class="lock-error" role="alert" hidden></p>
+      <button type="submit" class="lock-btn" id="unlockBtn">解鎖看板</button>
+      <p class="lock-note">密碼僅於瀏覽器本機解密使用，不會上傳至任何第三方伺服器。</p>
+    </form>
+  </div>
+
+  <div class="app-shell">
+    <!-- 頂部標題與控制列 -->
+    <header class="topbar">
+      <div class="brand-group">
+        <div class="brand-badge" aria-hidden="true">⚡</div>
+        <div>
+          <h1 id="dashboardTitle">校園能源資訊看板</h1>
+          <p class="subtitle">
+            <span id="schoolLabel">校園示範區 ・ 示範國小</span>
+            <span class="dot">•</span>
+            <span id="dashboardSubtitle">班班有冷氣，校校會發電</span>
+          </p>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="clock-box">
+          <div id="clockDate" class="clock-date">--/--/--</div>
+          <div id="clockTime" class="clock-time">--:--:--</div>
+        </div>
+        <div class="status-pill" id="statusPill" title="資料來源狀態">
+          <span class="status-dot"></span>
+          <span id="statusText">載入中…</span>
+        </div>
+        <div class="toolbar">
+          <button type="button" class="btn" id="refreshBtn" title="立即更新">↻ 更新</button>
+          <button type="button" class="btn" id="themeBtn" title="切換深色／明亮模式">🌙 深色</button>
+          <button type="button" class="btn" id="fullscreenBtn" title="切換電視全螢幕模式">⛶ 全螢幕</button>
+          <button type="button" class="btn" id="lockBtn" title="鎖定看板" hidden>🔒 鎖定</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 狀態提示條（僅於非 ok 或模擬模式顯示） -->
+    <div id="banner" class="banner" role="status" hidden></div>
+
+    <!-- 主內容區 -->
+    <main class="main-grid">
+      <!-- KPI 核心卡片列 -->
+      <section class="kpi-row" aria-label="核心能源數據">
+        <article class="card kpi-card accent-blue">
+          <div class="kpi-head">
+            <span class="kpi-label">今日學校總用電</span>
+            <span class="kpi-icon" aria-hidden="true">🏫</span>
+          </div>
+          <div class="kpi-value"><span id="totalToday">--</span><small>kWh</small></div>
+          <div class="kpi-meta">
+            <span>本月：<strong id="totalMonth">--</strong> kWh</span>
+            <span>今年：<strong id="totalYear">--</strong> kWh</span>
+          </div>
+        </article>
+
+        <article class="card kpi-card accent-green">
+          <div class="kpi-head">
+            <span class="kpi-label">今日太陽光電發電</span>
+            <span class="kpi-icon" aria-hidden="true">☀️</span>
+          </div>
+          <div class="kpi-value"><span id="pvToday">--</span><small>kWh</small></div>
+          <div class="kpi-meta">
+            <span>本月：<strong id="pvMonth">--</strong> kWh</span>
+            <span>今年：<strong id="pvYear">--</strong> kWh</span>
+          </div>
+        </article>
+
+        <article class="card kpi-card accent-amber">
+          <div class="kpi-head">
+            <span class="kpi-label">今日教室冷氣用電</span>
+            <span class="kpi-icon" aria-hidden="true">❄️</span>
+          </div>
+          <div class="kpi-value"><span id="acToday">--</span><small>kWh</small></div>
+          <div class="kpi-meta">
+            <span>本月：<strong id="acMonth">--</strong> kWh</span>
+            <span>今年：<strong id="acYear">--</strong> kWh</span>
+          </div>
+        </article>
+
+        <article class="card kpi-card accent-teal">
+          <div class="kpi-head">
+            <span class="kpi-label">累積減碳效益（年）</span>
+            <span class="kpi-icon" aria-hidden="true">🌳</span>
+          </div>
+          <div class="kpi-value"><span id="co2Saved">--</span><small>kg CO₂e</small></div>
+          <div class="kpi-meta">
+            <span>約相當於種植 <strong id="treesEquiv">--</strong> 棵樹</span>
+          </div>
+        </article>
+      </section>
+
+      <!-- 左中主區：每小時圖表 + 群組用電比較 -->
+      <section class="primary-col">
+        <article class="card chart-card">
+          <div class="card-head">
+            <div>
+              <h2>今日每小時用電／發電統計 (kWh)</h2>
+              <p class="card-sub">資料區間 00:00 – 23:59</p>
+            </div>
+            <div class="tab-group" role="tablist" aria-label="統計項目">
+              <button type="button" class="tab active" data-series="totalKwh" role="tab" aria-selected="true">總用電</button>
+              <button type="button" class="tab" data-series="acKwh" role="tab" aria-selected="false">冷氣總用電</button>
+              <button type="button" class="tab" data-series="pvKwh" role="tab" aria-selected="false">總發電</button>
+            </div>
+          </div>
+          <div id="hourlyChart" class="chart-container" aria-label="每小時統計長條圖"></div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2>本日群組用電比較圖 (kW)</h2>
+              <p class="card-sub">各棟別即時／區間比較</p>
+            </div>
+          </div>
+          <div id="groupChart" class="group-bars" aria-label="棟別群組用電比較"></div>
+        </article>
+      </section>
+
+      <!-- 右側欄：環境氣象 + 即時需量/ADR -->
+      <aside class="side-col">
+        <article class="card weather-card">
+          <div class="card-head">
+            <h2>校園環境與氣象</h2>
+            <span class="badge" id="weatherCondition">--</span>
+          </div>
+          <div class="weather-hero">
+            <span class="weather-emoji" aria-hidden="true">🌤️</span>
+            <span class="weather-temp"><span id="weatherTemp">--</span>°C</span>
+          </div>
+          <div class="weather-stats">
+            <div class="weather-stat">
+              <span class="stat-label">相對溼度</span>
+              <span class="stat-value"><span id="weatherHumidity">--</span>%</span>
+            </div>
+            <div class="weather-stat">
+              <span class="stat-label">風速 / 時速</span>
+              <span class="stat-value"><span id="weatherWind">--</span> km/h</span>
+            </div>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <h2>用電即時需量與 ADR</h2>
+            <span class="badge badge-neutral" id="adrBadge">--</span>
+          </div>
+          <div class="kv-grid">
+            <div class="kv-item">
+              <span class="kv-label">契約容量 (kW)</span>
+              <strong id="contractKw">--</strong>
+            </div>
+            <div class="kv-item">
+              <span class="kv-label">目前需量 (kW)</span>
+              <strong id="currentKw">--</strong>
+            </div>
+          </div>
+          <div class="gauge-wrap">
+            <div class="gauge-head">
+              <span>負載比率</span>
+              <strong id="loadRatioText">--%</strong>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="loadRatioBar" style="width: 0%"></div>
+            </div>
+          </div>
+          <p class="adr-plan">ADR 降載方案：<strong id="adrPlan">--</strong></p>
+        </article>
+      </aside>
+
+      <!-- 下半部雙欄：Top10 排行 + 設備連線狀態 -->
+      <section class="bottom-row">
+        <article class="card">
+          <div class="card-head">
+            <h2>今日用電排行 Top 10</h2>
+            <span class="card-sub">單位：kWh</span>
+          </div>
+          <div class="table-wrap">
+            <table class="rank-table">
+              <thead>
+                <tr>
+                  <th>名次</th>
+                  <th>分電表代號</th>
+                  <th>教室別名</th>
+                  <th class="num">用電量</th>
+                </tr>
+              </thead>
+              <tbody id="topRoomsBody"></tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <h2>設備連線健康狀態</h2>
+            <span class="card-sub">連線 / 註冊</span>
+          </div>
+          <div id="deviceGrid" class="device-grid"></div>
+        </article>
+      </section>
+    </main>
+
+    <!-- 底部公告跑馬燈 -->
+    <footer class="ticker-bar">
+      <div class="ticker-label">資訊公告</div>
+      <div class="ticker-viewport">
+        <div class="ticker-text" id="noticeText">載入中…</div>
+      </div>
+      <div class="ticker-meta">
+        <span>更新：<span id="lastUpdated">--:--:--</span></span>
+        <span class="dot">•</span>
+        <span>倒數：<span id="countdown">--</span>s</span>
+      </div>
+    </footer>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
