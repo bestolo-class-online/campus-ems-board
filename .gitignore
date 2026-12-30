@@ -1,0 +1,28 @@
+# Environment & secrets (NEVER commit real tokens!)
+.env
+.env.local
+.env.*.local
+*.token
+*.key
+*.pem
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# Runtime / cache / logs
+logs/
+*.log
+cache/
+data/*.json
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
